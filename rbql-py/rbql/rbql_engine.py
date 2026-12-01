@@ -1045,6 +1045,7 @@ def resolve_join_variables(input_variables_map, join_variables_map, variable_pai
             rhs_key_index = join_variables_map.get(join_var_2).index
         else:
             raise RbqlParsingError('Unable to parse JOIN expression: Join table does not have field "{}"\n{}'.format(join_var_2, valid_join_syntax_msg)) # UT JSON
+        # Convert NR to str so that we can also joing NR on id column in another file.
         lhs_join_var_expression = 'str(NR)' if lhs_key_index == -1 else 'safe_join_get(record_a, {})'.format(lhs_key_index)
         rhs_indices.append(rhs_key_index)
         lhs_variables.append(lhs_join_var_expression)
