@@ -83,7 +83,7 @@ function handle_array(root, min_dataset_size) {
             }
             let key_paths = collect_key_paths(child);
             for (let kp of key_paths) {
-                let kp_signature = kp.join('\t'); // Technically keys can also contain tab, so it could skew the stats a bit, but it is not a big deal since autodetection is best effort anyway.
+                let kp_signature = JSON.stringify(kp);
                 let existing_frequency = key_frequency_stats.has(kp_signature) ? key_frequency_stats.get(kp_signature) : 0;
                 key_frequency_stats.set(kp_signature, existing_frequency + 1);
             }
@@ -129,7 +129,7 @@ function autodetect_dataset(root, min_dataset_size) { // Returns (dataset_path, 
     let best_size = -1;
     for (let [key, val] of Object.entries(root)) {
         let [current_path, current_size] = autodetect_dataset(val, min_dataset_size);
-        if (current_size >= best_size) {
+        if (current_size <= best_size) {
             // Object.entries() order is guaranteed to be deterministic so we don't bother with optimization on what happens if 2 datasets have exactly equal weights.
             continue;
         }

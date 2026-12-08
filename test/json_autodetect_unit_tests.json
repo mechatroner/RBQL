@@ -1,0 +1,13 @@
+[
+    {
+        "test_name": "simple autodetect",
+        "root": {
+            "foobar_ds": [
+                {"foo": 1, "bar": 2},
+                {"foo": 3, "bar": 5}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": ["foobar_ds"]
+    }
+]
