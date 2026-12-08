@@ -99,6 +99,7 @@ function handle_array(root, min_dataset_size) {
         let kv_pairs = Array.from(key_frequency_stats);
         if (kv_pairs.length <= 1) {
             // We are not intrested in single-attribute case because it is trivial essentially 1-d and also non-highlightable.
+            return [null, -1];
         }
         kv_pairs.sort((a, b) => b[1] - a[1]);
         let dataset_weight = 0;

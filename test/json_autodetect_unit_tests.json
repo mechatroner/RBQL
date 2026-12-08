@@ -11,6 +11,51 @@
         "expected_dataset_path": ["foobar_ds"]
     },
     {
+        "test_name": "two level autodetect",
+        "root": {
+            "level0": {
+                "foobar_ds": [
+                    {"foo": 1, "bar": 2},
+                    {"foo": 3, "bar": 5}
+                ]
+            }
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": ["level0", "foobar_ds"]
+    },
+    {
+        "test_name": "two datasets - choose the bigger one",
+        "root": {
+            "small": [
+                {"foo": 1, "bar": 2},
+                {"foo": 3, "bar": 5}
+            ],
+            "big": [
+                {"foo": 1, "bar": 2},
+                {"foo": 5, "bar": 2},
+                {"foo": 3, "bar": 5}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": ["big"]
+    },
+    {
+        "test_name": "One dimensional doesn't count",
+        "root": {
+            "one_dim": [
+                {"foo": 1},
+                {"foo": 5},
+                {"foo": 1},
+                {"foo": 5},
+                {"foo": 1},
+                {"foo": 1},
+                {"foo": 3}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": null
+    },
+    {
         "test_name": "num records below min dataset size",
         "root": {
             "foobar_ds": [
