@@ -34,10 +34,14 @@ function process_test_case(test_case) {
         console.log("test_name:" + test_name);
     }
     let root = test_case['root'];
+    let expected_dataset_path = test_case['expected_dataset_path'];
     let min_dataset_size = test_common.get_default(test_case, 'min_dataset_size', 10);
-    let expected_dataset_path = test_common.get_default(test_case, 'expected_dataset_path', null);
     let [dataset_path, _dataset_size] = autodetect_json_dataset.autodetect_dataset(root, min_dataset_size);
-    test_common.assert_arrays_are_equal(expected_dataset_path, dataset_path);
+    if (expected_dataset_path === null) {
+        test_common.assert_equal(null, dataset_path);
+    } else {
+        test_common.assert_arrays_are_equal(expected_dataset_path, dataset_path);
+    }
     num_json_tests_executed++;
 }
 
