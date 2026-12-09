@@ -11,6 +11,30 @@
         "expected_dataset_path": ["foobar_ds"]
     },
     {
+        "test_name": "autodetect at root",
+        "root": [
+            {"foo": 1, "bar": 2},
+            {"foo": 3, "bar": 5}
+        ],
+        "min_dataset_size": 2,
+        "expected_dataset_path": []
+    },
+    {
+        "test_name": "array is required for autodetection in MVP version",
+        "root": {
+            "baz": {"foo": 1, "bar": 2},
+            "bax": {"foo": 3, "bar": 5}
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": null
+    },
+    {
+        "test_name": "array is required for autodetection",
+        "root": "non-container primitive root",
+        "min_dataset_size": 2,
+        "expected_dataset_path": null
+    },
+    {
         "test_name": "two level autodetect",
         "root": {
             "level0": {
@@ -24,20 +48,92 @@
         "expected_dataset_path": ["level0", "foobar_ds"]
     },
     {
-        "test_name": "two datasets - choose the bigger one",
+        "test_name": "autodetect with array entries",
         "root": {
-            "small": [
+            "foobar_ds": [
+                {"foo": [1, 1], "bar": [1, 2]},
+                {"foo": [2, 1], "bar": [2, 2]}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": ["foobar_ds"]
+    },
+    {
+        "test_name": "two datasets - first is bigger",
+        "root": {
+            "first": [
+                {"foo": 1, "bar": 2},
+                {"foo": 1, "bar": 2},
                 {"foo": 1, "bar": 2},
                 {"foo": 3, "bar": 5}
             ],
-            "big": [
+            "second": [
                 {"foo": 1, "bar": 2},
                 {"foo": 5, "bar": 2},
                 {"foo": 3, "bar": 5}
             ]
         },
         "min_dataset_size": 2,
-        "expected_dataset_path": ["big"]
+        "expected_dataset_path": ["first"]
+    },
+    {
+        "test_name": "two datasets - second is bigger",
+        "root": {
+            "first": [
+                {"foo": 1, "bar": 2},
+                {"foo": 3, "bar": 5}
+            ],
+            "second": [
+                {"foo": 1, "bar": 2},
+                {"foo": 5, "bar": 2},
+                {"foo": 3, "bar": 5}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": ["second"]
+    },
+    {
+        "test_name": "two datasets - second still wins because we discount the highest frequency to the second highest",
+        "root": {
+            "first": [
+                {"foo": 1, "bar": 2},
+                {"foo": 3, "bar": 5},
+                {"foo": 3},
+                {"foo": 5},
+                {"foo": 3},
+                {"foo": 5},
+                {"foo": 3},
+                {"foo": 5},
+                {"foo": 3}
+            ],
+            "second": [
+                {"foo": 1, "bar": 2},
+                {"foo": 5, "bar": 2},
+                {"foo": 3, "bar": 5}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": ["second"]
+    },
+    {
+        "test_name": "two datasets - second wins due to hierarchical keys collection",
+        "root": {
+            "first": [
+                {"foo": 1, "bar": 2},
+                {"foo": 5, "bar": 2},
+                {"foo": 5, "bar": 2},
+                {"foo": 5, "bar": 2},
+                {"foo": 3, "bar": 5}
+            ],
+            "second": [
+                {"foo": 1, "bar": {"bax": 3, "fiz": 6}},
+                {"foo": 5, "bar": {"bax": 3, "fiz": 6}},
+                {"foo": 5, "bar": {"bax": 7, "fiz": 6}},
+                {"foo": 3, "bar": {"bax": 3, "fiz": 6}}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": ["second"]
     },
     {
         "test_name": "2d matrix dataset",
@@ -49,6 +145,18 @@
         },
         "min_dataset_size": 2,
         "expected_dataset_path": ["foobar_ds"]
+    },
+    {
+        "test_name": "different size subarrays - skip",
+        "root": {
+            "foobar_ds": [
+                [1, 2],
+                [3, 4],
+                [3, 4, 6]
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": null
     },
     {
         "test_name": "mixed dataset - skip",
@@ -76,7 +184,7 @@
         "expected_dataset_path": null
     },
     {
-        "test_name": "One dimensional doesn't count",
+        "test_name": "One dimensional with objects doesn't count",
         "root": {
             "one_dim": [
                 {"foo": 1},
@@ -86,6 +194,19 @@
                 {"foo": 1},
                 {"foo": 1},
                 {"foo": 3}
+            ]
+        },
+        "min_dataset_size": 2,
+        "expected_dataset_path": null
+    },
+    {
+        "test_name": "One dimensional with arrays doesn't count",
+        "root": {
+            "one_dim": [
+                [1],
+                [2],
+                [3],
+                [4]
             ]
         },
         "min_dataset_size": 2,

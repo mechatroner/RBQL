@@ -34,7 +34,7 @@ function collect_key_paths(object_root) {
             // Therefore we count arrays only once for the purpose of the dataset weight estimation.
             result.push([key]);
         } else {
-            let sub_key_paths = collect_key_paths(object_root);
+            let sub_key_paths = collect_key_paths(val);
             for (let key_path of sub_key_paths) {
                 result.push([key].concat(key_path));
             }
@@ -103,7 +103,9 @@ function handle_array(root, min_dataset_size) {
         }
         kv_pairs.sort((a, b) => b[1] - a[1]);
         let dataset_weight = 0;
-        kv_pairs[0][1] = kv_pairs[1][1]; // If we have a single very frequent element e.g. 1000x repeat it should only contribute as much as the second most frequent.
+        // If we have a single very frequent element e.g. 1000x repeat it should only contribute as much as the second most frequent.
+        // This logic could be slightly wrong but it is practical.
+        kv_pairs[0][1] = kv_pairs[1][1];
         for (let kv_pair of kv_pairs) {
             if (kv_pair[1] < min_dataset_size) {
                 break;
