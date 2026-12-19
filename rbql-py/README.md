@@ -103,6 +103,34 @@ RBQL for CSV files provides the following variables which you can use in your qu
 
 _UPDATE_ query produces a new table where original values are replaced according to the UPDATE expression, so it can also be considered a special type of SELECT query.
 
+### Swapping two columns
+
+Consider this CSV with a header row (enable header mode, `--with-headers` in the Python CLI):
+
+```csv
+id,left,right,note
+1,apple,pear,keep
+2,tea,coffee,keep this too
+```
+
+To change the column order, list the columns in the desired order with `SELECT a1, a3, a2, a4`. The header names move with the columns:
+
+```csv
+id,right,left,note
+1,pear,apple,keep
+2,coffee,tea,keep this too
+```
+
+To keep the column order and swap only the values, use `UPDATE a2 = a3, a3 = a2`:
+
+```csv
+id,left,right,note
+1,pear,apple,keep
+2,coffee,tea,keep this too
+```
+
+Both queries leave the first and fourth columns unchanged.
+
 ### Aggregate functions and queries
 
 RBQL supports the following aggregate functions, which can also be used with _GROUP BY_ keyword:  
