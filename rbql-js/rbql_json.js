@@ -393,6 +393,7 @@ class NestedTableJsonIterator extends rbql.RBQLInputIterator {
         this.produced_records_queue = new csv_utils.RecordQueue();
         this.record_number = 0;
         this.input_data_chunks = [];
+        this.header = null;
     }
 
     async get_header() {
@@ -405,6 +406,7 @@ class NestedTableJsonIterator extends rbql.RBQLInputIterator {
             parent_iterator.resolve_header = resolve;
             parent_iterator.reject_header = reject;
         });
+        this.try_resolve_header();
         return header_promise;
     }
 
@@ -446,12 +448,12 @@ class NestedTableJsonIterator extends rbql.RBQLInputIterator {
         this.try_propagate_exception();
     }
 
-    try_resolve_header(header) {
-        // No need to call `try_propagate_exception` here because it would be handled by previous calls to store_or_propagate_exception anyway.
-        if (this.resolve_header) {
+    try_resolve_header() {
+        this.try_propagate_exception();
+        if (this.resolve_header && this.header !== null) {
             let resolve = this.resolve_header;
             this.reset_external_header_callbacks();
-            resolve(header);
+            resolve(this.header);
         }
     }
 
@@ -510,15 +512,22 @@ class NestedTableJsonIterator extends rbql.RBQLInputIterator {
                 root_object = descend_into_nested_container(root_object, this.nested_table_path_parts);
             } catch (e) {
                 this.store_or_propagate_exception(e);
+                return;
             }
         }
+        if (is_primitive(root_object)) {
+            this.store_or_propagate_exception(new RbqlQueryParsingError('Target JSON node is a primitive value and cannot be iterated'));
+            return;
+        }
         if (Array.isArray(root_object)) {
-            this.try_resolve_header([this.variable_prefix]);
+            this.header = [this.variable_prefix];
+            this.try_resolve_header();
             for (let record of root_object) {
                 this.produced_records_queue.enqueue([record]);
             }
         } else {
-            this.try_resolve_header(['key', 'val']);
+            this.header = ['key', 'val'];
+            this.try_resolve_header();
             for (let [key, val] of Object.entries(root_object)) {
                 this.produced_records_queue.enqueue([key, val]);
             }

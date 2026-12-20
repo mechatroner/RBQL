@@ -106,6 +106,31 @@ function run_all_json_balancing_iterator_tests() {
   test_invalid_prefix_exceptions();
 }
 
+async function run_in_fresh_turn_with_timeout(fn, timeout_ms, description) {
+    // Invoke `fn` synchronously from a fresh macrotask turn so `process.nextTick` (used by
+    // `stream.Readable.from`) drains before Promise microtasks, reproducing the race in get_header().
+    let timer = null;
+    let work_promise = new Promise((resolve, reject) => {
+        setTimeout(() => {
+            try {
+                fn().then(resolve, reject);
+            } catch (e) {
+                reject(e);
+            }
+        }, 0);
+    });
+    let timeout_promise = new Promise(() => {
+        timer = setTimeout(() => {
+            test_common.assert(false, `Timed out after ${timeout_ms}ms: ${description}`);
+        }, timeout_ms);
+    });
+    try {
+        return await Promise.race([work_promise, timeout_promise]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 async function test_json_iterator() {
     let input_data = '{"col_1": "foo", "col_2": "bar"}';
     let input_stream = stream.Readable.from([input_data]);
@@ -119,6 +144,81 @@ async function test_json_iterator() {
         records.push(record);
     }
     test_common.assert_objects_are_equal(records, [[{'col_1': 'foo', 'col_2': 'bar'}]]);
+}
+
+async function test_nested_table_json_iterator_in_memory_array() {
+    let input_data = JSON.stringify({ meta: 1, rows: [{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }] });
+    let writer_stream = new test_common.PseudoWritable();
+    await run_in_fresh_turn_with_timeout(() => {
+        let input_stream = stream.Readable.from([input_data]);
+        let input_iterator = new rbql_json.NestedTableJsonIterator(input_stream, ['rows']);
+        let output_writer = new rbql_json.JsonWriter(writer_stream, /*close_stream_on_finish=*/false, '\n', /*pretty_indent=*/null, /*wrap_into_array=*/false);
+        let warnings = [];
+        return rbql.query('SELECT a.id, a.name WHERE a.id > 1', input_iterator, output_writer, warnings, /*join_tables_registry=*/null, /*user_init_code=*/'');
+    }, 1000, 'NestedTableJsonIterator in-memory array query');
+    test_common.assert_equal('{"id": 2, "name": "Bob"}\n', writer_stream.get_text());
+}
+
+async function test_nested_table_json_iterator_in_memory_kv_object() {
+    let input_data = JSON.stringify({ alice: { age: 30 }, bob: { age: 25 } });
+    let writer_stream = new test_common.PseudoWritable();
+    await run_in_fresh_turn_with_timeout(() => {
+        let input_stream = stream.Readable.from([input_data]);
+        let input_iterator = new rbql_json.NestedTableJsonIterator(input_stream, []);
+        let output_writer = new rbql_json.JsonWriter(writer_stream, /*close_stream_on_finish=*/false, '\n', /*pretty_indent=*/null, /*wrap_into_array=*/false);
+        let warnings = [];
+        return rbql.query('SELECT a.key, a.val.age WHERE a.val.age > 26', input_iterator, output_writer, warnings, /*join_tables_registry=*/null, /*user_init_code=*/'');
+    }, 1000, 'NestedTableJsonIterator in-memory KV object query');
+    test_common.assert_equal('{"key": "alice", "age": 30}\n', writer_stream.get_text());
+}
+
+async function test_nested_table_json_iterator_invalid_path() {
+    let input_data = JSON.stringify({ meta: 1 });
+    let input_iterator = null;
+    let caught_error = null;
+    try {
+        await run_in_fresh_turn_with_timeout(() => {
+            let input_stream = stream.Readable.from([input_data]);
+            input_iterator = new rbql_json.NestedTableJsonIterator(input_stream, ['nonexistent']);
+            let writer_stream = new test_common.PseudoWritable();
+            let output_writer = new rbql_json.JsonWriter(writer_stream, /*close_stream_on_finish=*/false, '\n', /*pretty_indent=*/null, /*wrap_into_array=*/false);
+            let warnings = [];
+            return rbql.query('SELECT *', input_iterator, output_writer, warnings, /*join_tables_registry=*/null, /*user_init_code=*/'');
+        }, 1000, 'NestedTableJsonIterator invalid path query');
+    } catch (e) {
+        caught_error = e;
+    }
+    test_common.assert(caught_error !== null, 'Expected RbqlQueryParsingError for invalid nested path');
+    test_common.assert_equal('RbqlQueryParsingError', caught_error.name);
+    test_common.assert(caught_error.message.indexOf('Unable to descend into "nonexistent"') != -1, `Unexpected error message: ${caught_error.message}`);
+
+    // Verify no records from the un-descended root object were enqueued after the descent error.
+    let extra_record = await run_in_fresh_turn_with_timeout(
+        () => input_iterator.get_record(),
+        1000,
+        'NestedTableJsonIterator get_record after invalid path'
+    );
+    test_common.assert_equal(null, extra_record);
+}
+
+async function test_nested_table_json_iterator_primitive_root() {
+    for (let primitive_json of ['null', '42', '"hello"']) {
+        let caught_error = null;
+        try {
+            await run_in_fresh_turn_with_timeout(() => {
+                let input_stream = stream.Readable.from([primitive_json]);
+                let input_iterator = new rbql_json.NestedTableJsonIterator(input_stream, []);
+                let writer_stream = new test_common.PseudoWritable();
+                let output_writer = new rbql_json.JsonWriter(writer_stream, /*close_stream_on_finish=*/false, '\n', /*pretty_indent=*/null, /*wrap_into_array=*/false);
+                let warnings = [];
+                return rbql.query('SELECT *', input_iterator, output_writer, warnings, /*join_tables_registry=*/null, /*user_init_code=*/'');
+            }, 1000, `NestedTableJsonIterator primitive root (${primitive_json}) query`);
+        } catch (e) {
+            caught_error = e;
+        }
+        test_common.assert(caught_error !== null, `Expected RbqlQueryParsingError for primitive root ${primitive_json}`);
+        test_common.assert_equal('RbqlQueryParsingError', caught_error.name);
+    }
 }
 
 async function test_json_lines_writer() {
@@ -330,6 +430,10 @@ async function test_everything() {
     run_all_json_balancing_iterator_tests();
     await test_json_lines_writer();
     await test_json_iterator();
+    await test_nested_table_json_iterator_in_memory_array();
+    await test_nested_table_json_iterator_in_memory_kv_object();
+    await test_nested_table_json_iterator_invalid_path();
+    await test_nested_table_json_iterator_primitive_root();
     await test_json_array_object_writer();
     await test_json_lines_writer_write_error();
     await test_json_lines_writer_header_dups();
@@ -353,7 +457,7 @@ function main() {
 
     rbql_json = require('../rbql-js/rbql_json.js');
     rbql = require('../rbql-js/rbql.js');
-    test_everything().then(v => { console.log('Finished JS JSON unit tests'); }).catch(error_info => { console.log('JS JSON tests failed:' + JSON.stringify(error_info)); console.log(error_info.stack); });
+    test_everything().then(v => { console.log('Finished JS JSON unit tests'); }).catch(error_info => { console.log('JS JSON tests failed:' + JSON.stringify(error_info)); console.log(error_info.stack); process.exit(1); });
 }
 
 
