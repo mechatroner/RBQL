@@ -745,5 +745,6 @@ module.exports.stringify_json_line_python_style = stringify_json_line_python_sty
 module.exports.get_json_object_to_write = get_json_object_to_write;
 module.exports.JsonWriter = JsonWriter;
 module.exports.StreamingJsonIterator = StreamingJsonIterator;
+module.exports.NestedTableJsonIterator = NestedTableJsonIterator;
 module.exports.BalancingIterator = BalancingIterator;
 module.exports.query_json = query_json;
