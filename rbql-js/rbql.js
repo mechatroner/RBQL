@@ -1194,6 +1194,7 @@ function parse_join_expression(src) {
 function resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals) {
     let lhs_variables = [];
     let rhs_indices = [];
+    let row_number_flags = [];
     const valid_join_syntax_msg = 'Valid JOIN syntax: <JOIN> /path/to/B/table on a... == b... [and a... == b... [and ... ]]';
     for (let variable_pair of variable_pairs) {
         let [join_var_1, join_var_2] = variable_pair;
@@ -1223,11 +1224,16 @@ function resolve_join_variables(input_variables_map, join_variables_map, variabl
             throw new RbqlParsingError(`Unable to parse JOIN expression: Join table does not have field "${join_var_2}"\n${valid_join_syntax_msg}`);
         }
 
-        let lhs_join_var_expression = lhs_key_index == -1 ? 'String(NR)' : `safe_join_get(record_a, ${lhs_key_index})`;
+        let lhs_join_var_expression = lhs_key_index == -1 ? 'NR' : `safe_join_get(record_a, ${lhs_key_index})`;
+        // Convert both sides to String so that we can also join NR on id column in another file.
+        let has_row_number = lhs_key_index == -1 || rhs_key_index == -1;
+        if (has_row_number)
+            lhs_join_var_expression = `String(${lhs_join_var_expression})`;
+        row_number_flags.push(has_row_number);
         rhs_indices.push(rhs_key_index);
         lhs_variables.push(lhs_join_var_expression);
     }
-    return [lhs_variables, rhs_indices];
+    return [lhs_variables, rhs_indices, row_number_flags];
 }
 
 
@@ -1517,8 +1523,9 @@ function translate_except_expression(except_expression, input_variables_map, str
 
 
 class HashJoinMap {
-    constructor(record_iterator, key_indices) {
+    constructor(record_iterator, key_indices, row_number_flags) {
         this.max_record_len = 0;
+        this.row_number_flags = row_number_flags;
         this.hash_map = new Map();
         this.record_iterator = record_iterator;
         this.nr = 0;
@@ -1536,15 +1543,17 @@ class HashJoinMap {
     get_single_key(nr, fields) {
         if (this.key_index >= fields.length)
             throw new RbqlRuntimeError(`No field with index ${this.key_index + 1} at record ${this.nr} in "B" table`);
-        return this.key_index === -1 ? String(this.nr) : fields[this.key_index];
+        let key = this.key_index === -1 ? this.nr : fields[this.key_index];
+        return this.row_number_flags[0] ? String(key) : key;
     };
 
     get_multi_key(nr, fields) {
         let result = [];
-        for (let ki of this.key_indices) {
+        for (let [i, ki] of this.key_indices.entries()) {
             if (ki >= fields.length)
                 throw new RbqlRuntimeError(`No field with index ${ki + 1} at record ${this.nr} in "B" table`);
-            result.push(ki === -1 ? String(this.nr) : fields[ki]);
+            let key = ki === -1 ? this.nr : fields[ki];
+            result.push(this.row_number_flags[i] ? String(key) : key);
         }
         return JSON.stringify(result);
     };
@@ -1899,10 +1908,10 @@ async function shallow_parse_input_query(query_text, input_iterator, join_tables
         if (input_header !== null && join_header === null) {
             throw new RbqlIOHandlingError('Inconsistent modes: Input table has a header while the Join table doesn\'t have a header');
         }
-        let [lhs_variables, rhs_indices] = resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals);
+        let [lhs_variables, rhs_indices, row_number_flags] = resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals);
         let sql_join_type = {'JOIN': InnerJoiner, 'INNER JOIN': InnerJoiner, 'LEFT JOIN': LeftJoiner, 'LEFT OUTER JOIN': LeftJoiner, 'STRICT LEFT JOIN': StrictLeftJoiner}[rb_actions[JOIN]['join_subtype']];
         query_context.lhs_join_var_expression = lhs_variables.length == 1 ? lhs_variables[0] : 'JSON.stringify([' + lhs_variables.join(',') + '])';
-        query_context.join_map_impl = new HashJoinMap(join_record_iterator, rhs_indices);
+        query_context.join_map_impl = new HashJoinMap(join_record_iterator, rhs_indices, row_number_flags);
         await query_context.join_map_impl.build();
         query_context.join_map = new sql_join_type(query_context.join_map_impl);
     }

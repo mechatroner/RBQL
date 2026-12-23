@@ -343,6 +343,67 @@
         "query_js": "select a1, b2 join b on aNR == b1"
     },
     {
+        "test_name": "join input row number against numbers",
+        "randomly_replace_var_names": false,
+        "input_table": [
+            ["a-one"],
+            ["a-two"],
+            ["a-three"]
+        ],
+        "join_table": [
+            [1, "b-one"],
+            [2.0, "b-two"],
+            [2.5, "b-other"],
+            [null, "b-none"],
+            ["3", "b-three"]
+        ],
+        "expected_output_table": [
+            ["a-one", "b-one"],
+            ["a-two", "b-two"],
+            ["a-three", "b-three"]
+        ],
+        "query_python": "select a1, b2 join b on aNR == b1",
+        "query_js": "select a1, b2 join b on aNR == b1"
+    },
+    {
+        "test_name": "join numbers against join table row number",
+        "randomly_replace_var_names": false,
+        "input_table": [
+            [2, "a-two"],
+            ["1", "a-one"],
+            [3, "a-three"]
+        ],
+        "join_table": [
+            ["b-one"],
+            ["b-two"]
+        ],
+        "expected_output_table": [
+            ["a-two", "b-two"],
+            ["a-one", "b-one"]
+        ],
+        "query_python": "select a2, b1 join b on a1 == bNR",
+        "query_js": "select a2, b1 join b on a1 == bNR"
+    },
+    {
+        "test_name": "join row number and another field against numbers",
+        "randomly_replace_var_names": false,
+        "input_table": [
+            ["foo", 5],
+            ["bar", 5]
+        ],
+        "join_table": [
+            [1, 5, "b-one"],
+            [2, 5, "b-two"],
+            [2, "5", "b-text"]
+        ],
+        "expected_output_table": [
+            ["foo", "b-one"],
+            ["bar", "b-two"]
+        ],
+        "query_python": "select a1, b3 join b on aNR == b1 and a2 == b2",
+        "query_js": "select a1, b3 join b on aNR == b1 and a2 == b2"
+    },
+    {
         "test_name": "except with join",
         "input_table": [
             ["5", "car", "lada"],
