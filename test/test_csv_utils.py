@@ -337,6 +337,12 @@ class TestHeaderParsing(unittest.TestCase):
 
 
 class TestSplitMethods(unittest.TestCase):
+    def test_multichar_quoted_delimiter(self):
+        src = 'a###"b###c"###'
+        self.assertEqual(csv_utils.split_quoted_str(src, '###'), (['a', 'b###c', ''], False))
+        self.assertEqual(csv_utils.split_quoted_str(src, '###', True), (['a', '"b###c"', ''], False))
+        self.assertEqual(csv_utils.split_quoted_str('"a"###b#', '###'), (['a', 'b#'], False))
+
     def test_split(self):
         self.assertEqual(csv_utils.split_quoted_str(' aaa, " aaa, bbb " , ccc , ddd ', ',', True)[0], [' aaa', ' " aaa, bbb " ', ' ccc ', ' ddd '])
         self.assertEqual(csv_utils.split_quoted_str(' aaa, " aaa, bbb " , ccc , ddd ', ',', False)[0], [' aaa', ' aaa, bbb ', ' ccc ', ' ddd '])

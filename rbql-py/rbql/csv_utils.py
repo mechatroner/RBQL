@@ -14,12 +14,12 @@ def extract_next_field(src, dlm, preserve_quotes_and_whitespaces, allow_external
     match_obj = rgx.match(src, cidx)
     if match_obj is not None:
         match_end = match_obj.span()[1]
-        if match_end == len(src) or src[match_end] == dlm:
+        if match_end == len(src) or src.startswith(dlm, match_end):
             if preserve_quotes_and_whitespaces:
                 result.append(match_obj.group(0))
             else:
                 result.append(match_obj.group(1).replace('""', '"'))
-            return (match_end + 1, False)
+            return (match_end + len(dlm), False)
         warning = True
     uidx = src.find(dlm, cidx)
     if uidx == -1:
@@ -27,14 +27,14 @@ def extract_next_field(src, dlm, preserve_quotes_and_whitespaces, allow_external
     field = src[cidx:uidx]
     warning = warning or field.find('"') != -1
     result.append(field)
-    return (uidx + 1, warning)
+    return (uidx + len(dlm), warning)
 
 
 
 def split_quoted_str(src, dlm, preserve_quotes_and_whitespaces=False):
     # This function is newline-agnostic i.e. it can also split records with multiline fields.
     assert dlm != '"'
-    if src.find('"') == -1: # Optimization for most common case
+    if not dlm or src.find('"') == -1: # Optimization for most common case
         return (src.split(dlm), False)
     result = list()
     cidx = 0
@@ -45,7 +45,7 @@ def split_quoted_str(src, dlm, preserve_quotes_and_whitespaces=False):
         cidx = extraction_report[0]
         warning = warning or extraction_report[1]
 
-    if src[-1] == dlm:
+    if cidx == len(src):
         result.append('')
     return (result, warning)
 
