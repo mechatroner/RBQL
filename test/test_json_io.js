@@ -98,12 +98,49 @@ function test_invalid_prefix_exceptions() {
   test_common.assert(caught, "Expected exception for invalid starting closing brace");
 }
 
+function test_balancing_iterator_queue_compaction_and_edge_cases() {
+  const balancing_iterator = new rbql_json.BalancingIterator();
+  test_common.assert(balancing_iterator.empty(), "New BalancingIterator should be empty");
+  test_common.assert_equal(undefined, balancing_iterator.get_current_object());
+  test_common.assert_equal(undefined, balancing_iterator.advance());
+
+  // Falsy and null JSON values must be preserved without confusing empty state.
+  balancing_iterator.add_fragment('null false 0 "" ');
+  test_common.assert(!balancing_iterator.empty());
+  test_common.assert_equal(null, balancing_iterator.get_current_object());
+  test_common.assert_equal(null, balancing_iterator.advance());
+  test_common.assert_equal(false, balancing_iterator.advance());
+  test_common.assert_equal(0, balancing_iterator.advance());
+  test_common.assert_equal('', balancing_iterator.advance());
+  test_common.assert(balancing_iterator.empty());
+  test_common.assert_equal(undefined, balancing_iterator.advance());
+
+  // Exercise interleaved pushes and advances across the queue compaction threshold (> 1024).
+  const batch_size = 1500;
+  for (let i = 0; i < batch_size; i++) {
+      balancing_iterator.add_fragment(`{"i": ${i}}\n`);
+  }
+  for (let i = 0; i < 1200; i++) {
+      test_common.assert_objects_are_equal({ i }, balancing_iterator.get_current_object(), true);
+      test_common.assert_objects_are_equal({ i }, balancing_iterator.advance(), true);
+  }
+  for (let i = batch_size; i < batch_size + 500; i++) {
+      balancing_iterator.add_fragment(`{"i": ${i}}\n`);
+  }
+  for (let i = 1200; i < batch_size + 500; i++) {
+      test_common.assert_objects_are_equal({ i }, balancing_iterator.advance(), true);
+  }
+  test_common.assert(balancing_iterator.empty());
+  test_common.assert_equal(undefined, balancing_iterator.get_current_object());
+}
+
 function run_all_json_balancing_iterator_tests() {
   test_basic_single_object();
   test_chunked_data_stream();
   test_multiple_objects_and_erasing();
   test_complex_nesting_and_strings();
   test_invalid_prefix_exceptions();
+  test_balancing_iterator_queue_compaction_and_edge_cases();
 }
 
 async function run_in_fresh_turn_with_timeout(fn, timeout_ms, description) {

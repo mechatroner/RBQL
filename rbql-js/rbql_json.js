@@ -30,11 +30,47 @@ class UnparsedJsonBlob {
     }
 }
 
+class ObjectQueue {
+    constructor() {
+        this.items = [];
+        this.head = 0;
+    }
+
+    enqueue(item) {
+        this.items.push(item);
+    }
+
+    peek() {
+        return this.items[this.head];
+    }
+
+    dequeue() {
+        if (this.empty()) {
+            return undefined;
+        }
+        const item = this.items[this.head];
+        this.items[this.head] = undefined;
+        this.head += 1;
+        if (this.head === this.items.length) {
+            this.items = [];
+            this.head = 0;
+        } else if (this.head >= 1024 && this.head * 2 >= this.items.length) {
+            this.items = this.items.slice(this.head);
+            this.head = 0;
+        }
+        return item;
+    }
+
+    empty() {
+        return this.head >= this.items.length;
+    }
+}
+
 class BalancingIterator {
     constructor(unwrap_mode = false) {
         this.buf = '';
         this.unwrap_mode = unwrap_mode;
-        this.parsed_objects = []; // There is no deque in JS so we use an array. Therefore `advance()` takes O(N).
+        this.parsed_objects = new ObjectQueue();
         this.current = new UnparsedJsonBlob();
         this.open_bracket_skipped = this.unwrap_mode ? false : true;
         this.closing_bracket_skipped = false;
@@ -48,15 +84,15 @@ class BalancingIterator {
     }
 
     get_current_object() {
-        return this.parsed_objects[0];
+        return this.parsed_objects.peek();
     }
 
     advance() {
-        return this.parsed_objects.shift(); // Equivalent to popleft(), but O(N)
+        return this.parsed_objects.dequeue();
     }
 
     empty() {
-        return this.parsed_objects.length === 0;
+        return this.parsed_objects.empty();
     }
 
     has_trailing_data() {
@@ -80,7 +116,7 @@ class BalancingIterator {
         fragment = fragment.trim();
         if (fragment.length > 0) {
             try {
-                this.parsed_objects.push(JSON.parse(fragment));
+                this.parsed_objects.enqueue(JSON.parse(fragment));
             } catch (e) {
                 throw new RbqlJsonParsingError(`Failed to deserialize a record after the first ${this.num_parsed} records: ${e}`);
             }
