@@ -151,16 +151,16 @@ class BalancingIterator {
     }
 
     _parse_forward(seek_start_pos) {
+        let record_start = 0;
         let i = seek_start_pos;
         if (!this.open_bracket_skipped) {
             i = this.skip_open_square_bracket(i);
-            this.buf = this.buf.slice(i);
-            i = 0;
+            record_start = i;
         }
         while (i < this.buf.length) {
             if (this.closing_bracket_skipped) {
-                this.skip_trailing_spaces(i);
-                return;
+                record_start = this.skip_trailing_spaces(i);
+                break;
             }
             let object_can_end = false;
             let end_offset = 0; // This is to be able to drop trailing `,` or `]` in the unwrap mode.
@@ -207,11 +207,13 @@ class BalancingIterator {
             i += 1;
 
             if (object_can_end && this.current.bracket_stack.length === 0) {
-                const fragment = this.buf.slice(0, i - end_offset);
-                this.buf = this.buf.slice(i);
-                i = 0;
+                const fragment = this.buf.slice(record_start, i - end_offset);
+                record_start = i;
                 this._consume_fragment(fragment);
             }
+        }
+        if (record_start > 0) {
+            this.buf = this.buf.slice(record_start);
         }
     }
 }
