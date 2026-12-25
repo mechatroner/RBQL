@@ -162,7 +162,7 @@ function test_join_parsing() {
     join_part = ' Bon b1 == a.age ';
     expect_throws(() => {rbql.parse_join_expression(join_part);}, 'Invalid join syntax');
 
-    test_common.assert_arrays_are_equal([['safe_join_get(record_a, 0)'], [1]], rbql.resolve_join_variables({'a1': vinf(true, 0), 'a2': vinf(true, 1)}, {'b1': vinf(true, 0), 'b2': vinf(true, 1)}, [['a1', 'b2']], []));
+    test_common.assert_arrays_are_equal([['safe_join_get(record_a, 0)'], [1], [false]], rbql.resolve_join_variables({'a1': vinf(true, 0), 'a2': vinf(true, 1)}, {'b1': vinf(true, 0), 'b2': vinf(true, 1)}, [['a1', 'b2']], []));
 
     expect_throws(() => {rbql.resolve_join_variables({'a1': vinf(true, 0), 'a2': vinf(true, 1)}, {'b1': vinf(true, 0), 'b2': vinf(true, 1)}, [['a1', 'a2']], []);}, 'Unable to parse JOIN expression');
     expect_throws(() => {rbql.resolve_join_variables({'a1': vinf(true, 0), 'a2': vinf(true, 1)}, {'b1': vinf(true, 0), 'b2': vinf(true, 1)}, [['a1', 'b10']], []);}, 'Unable to parse JOIN expression');

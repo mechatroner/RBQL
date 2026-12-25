@@ -57,6 +57,16 @@ class TestDataframeBasic(unittest.TestCase):
         expected_output_df = pandas.DataFrame([['foo', 2], ['zorb', 20]], columns=['kind', 'speed'])
         assert_frame_equal(expected_output_df, output_df)
 
+    def test_join_row_number(self):
+        input_df = pandas.DataFrame([['foo'], ['bar'], ['zorb']], columns=['kind'])
+        expected_output_df = pandas.DataFrame([['foo', 'one'], ['bar', 'two']], columns=['kind', 'name'])
+        rows = [[1, 'one'], [2, 'two']]
+        int_df = pandas.DataFrame(rows, columns=['id', 'name'])
+        float_df = pandas.DataFrame(rows + [[None, 'none']], columns=['id', 'name']) # A missing value turns the id column into floats.
+        for join_df in [int_df, float_df, float_df.astype({'id': 'float32'})]:
+            output_df = rbql_pandas.query_dataframe('select a.kind, b.name join b on NR == b.id', input_df, join_dataframe=join_df)
+            assert_frame_equal(expected_output_df, output_df)
+
 
 class TestJsonTables(unittest.TestCase):
     def process_test_case(self, test_case):

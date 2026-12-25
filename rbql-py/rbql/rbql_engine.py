@@ -263,6 +263,13 @@ def safe_join_get(record, idx):
         raise InternalBadFieldError(idx)
 
 
+def row_number_join_key(value):
+    # Row numbers are compared as text because CSV fields are always strings.
+    if isinstance(value, float) and value.is_integer():
+        value = int(value) # Pandas stores whole numbers as floats when the column has missing values.
+    return str(value)
+
+
 def safe_set(record, idx, value):
     try:
         record[idx] = value
@@ -1022,6 +1029,7 @@ def parse_join_expression(src):
 def resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals):
     lhs_variables = []
     rhs_indices = []
+    row_number_flags = []
     valid_join_syntax_msg = 'Valid JOIN syntax: <JOIN> /path/to/B/table on a... == b... [and a... == b... [and ... ]]'
     for join_var_1, join_var_2 in variable_pairs:
         join_var_1 = combine_string_literals(join_var_1, string_literals)
@@ -1045,11 +1053,15 @@ def resolve_join_variables(input_variables_map, join_variables_map, variable_pai
             rhs_key_index = join_variables_map.get(join_var_2).index
         else:
             raise RbqlParsingError('Unable to parse JOIN expression: Join table does not have field "{}"\n{}'.format(join_var_2, valid_join_syntax_msg)) # UT JSON
-        # Convert NR to str so that we can also joing NR on id column in another file.
-        lhs_join_var_expression = 'str(NR)' if lhs_key_index == -1 else 'safe_join_get(record_a, {})'.format(lhs_key_index)
+        lhs_join_var_expression = 'NR' if lhs_key_index == -1 else 'safe_join_get(record_a, {})'.format(lhs_key_index)
+        # Convert both sides to str so that we can also join NR on id column in another file.
+        has_row_number = lhs_key_index == -1 or rhs_key_index == -1
+        if has_row_number:
+            lhs_join_var_expression = 'row_number_join_key({})'.format(lhs_join_var_expression)
+        row_number_flags.append(has_row_number)
         rhs_indices.append(rhs_key_index)
         lhs_variables.append(lhs_join_var_expression)
-    return (lhs_variables, rhs_indices)
+    return (lhs_variables, rhs_indices, row_number_flags)
 
 
 def parse_basic_variables(query_text, prefix, dst_variables_map):
@@ -1362,8 +1374,9 @@ def translate_except_expression(except_expression, input_variables_map, string_l
 
 class HashJoinMap:
     # Other possible flavors: BinarySearchJoinMap, MergeJoinMap
-    def __init__(self, record_iterator, key_indices):
+    def __init__(self, record_iterator, key_indices, row_number_flags):
         self.max_record_len = 0
+        self.row_number_flags = row_number_flags
         self.hash_map = defaultdict(list)
         self.record_iterator = record_iterator
         self.key_indices = None
@@ -1379,15 +1392,17 @@ class HashJoinMap:
     def get_single_key(self, nr, fields):
         if self.key_index >= len(fields):
             raise RbqlRuntimeError('No field with index {} at record {} in "B" table'.format(self.key_index + 1, nr))
-        return str(nr) if self.key_index == -1 else fields[self.key_index]
+        key = nr if self.key_index == -1 else fields[self.key_index]
+        return row_number_join_key(key) if self.row_number_flags[0] else key
 
 
     def get_multi_key(self, nr, fields):
         result = []
-        for ki in self.key_indices:
+        for ki, has_row_number in zip(self.key_indices, self.row_number_flags):
             if ki >= len(fields):
                 raise RbqlRuntimeError('No field with index {} at record {} in "B" table'.format(ki + 1, nr))
-            result.append(str(nr) if ki == -1 else fields[ki])
+            key = nr if ki == -1 else fields[ki]
+            result.append(row_number_join_key(key) if has_row_number else key)
         return tuple(result)
 
 
@@ -1530,10 +1545,10 @@ def shallow_parse_input_query(query_text, input_iterator, tables_registry, query
             raise RbqlIOHandlingError('Inconsistent modes: Input table has a header while the Join table doesn\'t have a header')
 
         # TODO check ambiguous column names here instead of external check.
-        lhs_variables, rhs_indices = resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals)
+        lhs_variables, rhs_indices, row_number_flags = resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals)
         joiner_type = {JOIN: InnerJoiner, INNER_JOIN: InnerJoiner, LEFT_OUTER_JOIN: LeftJoiner, LEFT_JOIN: LeftJoiner, STRICT_LEFT_JOIN: StrictLeftJoiner}[rb_actions[JOIN]['join_subtype']]
         query_context.lhs_join_var_expression = lhs_variables[0] if len(lhs_variables) == 1 else '({})'.format(', '.join(lhs_variables))
-        query_context.join_map_impl = HashJoinMap(join_record_iterator, rhs_indices)
+        query_context.join_map_impl = HashJoinMap(join_record_iterator, rhs_indices, row_number_flags)
         query_context.join_map_impl.build()
         query_context.join_map = joiner_type(query_context.join_map_impl)
 
