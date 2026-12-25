@@ -108,15 +108,15 @@ class BalancingIterator:
         return idx
 
     def _parse_forward(self, seek_start_pos):
+        record_start = 0
         i = seek_start_pos
         if not self.open_bracket_skipped:
             i = self.skip_open_square_bracket(i)
-            self.buf = self.buf[i:]
-            i = 0
+            record_start = i
         while i < len(self.buf):
             if self.closing_bracket_skipped:
-                self.skip_trailing_spaces(i)
-                return
+                record_start = self.skip_trailing_spaces(i)
+                break
             object_can_end = False
             end_offset = 0 # This is to be able to drop trailing `,` or `]` in the unwrap mode.
             if self.current.inside_string:
@@ -154,10 +154,11 @@ class BalancingIterator:
                 object_can_end = True
             i += 1
             if object_can_end and len(self.current.bracket_stack) == 0:
-                fragment = self.buf[:i - end_offset]
-                self.buf = self.buf[i:]
-                i = 0
+                fragment = self.buf[record_start:i - end_offset]
+                record_start = i
                 self._consume_fragment(fragment)
+        if record_start > 0:
+            self.buf = self.buf[record_start:]
 
 
 def get_json_object_to_write(header, fields):
