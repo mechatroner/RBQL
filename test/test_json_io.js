@@ -4,8 +4,8 @@ const fs = require('fs');
 const readline = require('readline');
 const crypto = require('crypto');
 const stream = require('stream');
+const util = require('util');
 
-const cli_parser = require('../rbql-js/cli_parser.js');
 const test_common = require('./test_common.js');
 
 var rbql_json = null;
@@ -484,12 +484,9 @@ async function test_everything() {
 function main() {
     console.log('Starting JS JSON unit tests');
 
-    var scheme = {
-        '--dbg': {'boolean': true, 'help': 'Run tests in debug mode (require worker template from a tmp module file)'}
-    };
-    var args = cli_parser.parse_cmd_args(process.argv, scheme);
+    let args = util.parseArgs({ options: { dbg: { type: 'boolean', default: false } } }).values;
 
-    debug_mode = args['dbg'];
+    debug_mode = args.dbg;
     test_common.set_debug_mode(debug_mode);
 
     rbql_json = require('../rbql-js/rbql_json.js');

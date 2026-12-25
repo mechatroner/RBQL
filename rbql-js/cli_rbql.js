@@ -2,12 +2,12 @@
 
 const fs = require('fs');
 const readline = require('readline');
+const util = require('util');
 
 const rbql = require('./rbql.js');
 const rbql_csv = require('./rbql_csv.js');
 const rbql_json = require('./rbql_json.js');
 const csv_utils = require('./csv_utils.js');
-const cli_parser = require('./cli_parser.js');
 
 let out_format_names = ['csv', 'tsv', 'monocolumn', 'input'];
 
@@ -17,7 +17,6 @@ var interactive_mode = false;
 
 // TODO implement colored output like in Python version
 // TODO implement query history like in Python version. "readline" modules allows to do that, see "completer" parameter.
-// TODO switch to built-in node util parseArgs module (added in 2022)
 
 // FIXME test readline on Win: disable interactive mode?
 
@@ -416,53 +415,97 @@ async function do_json_main(args) {
     await run_with_js_json_mode(args);
 }
 
-function run_csv_mode() {
-    var scheme = {
-        '--input': {'help': 'Read csv table from FILE instead of stdin. Required in interactive mode', 'metavar': 'FILE'},
-        '--query': {'help': 'Query string in rbql. Run in interactive mode if empty', 'metavar': 'QUERY'},
-        '--output': {'help': 'Write output table to FILE instead of stdout', 'metavar': 'FILE'},
-        '--delim': {'help': 'Delimiter character or multicharacter string, e.g. "," or "###". Can be autodetected in interactive mode', 'metavar': 'DELIM'},
-        '--policy': {'help': 'Split policy, see the explanation below. Supported values: "simple", "quoted", "quoted_rfc", "whitespace", "monocolumn". Can be autodetected in interactive mode', 'metavar': 'POLICY'},
-        '--with-headers': {'boolean': true, 'help': 'Indicates that input (and join) table has header'},
-        '--comment-prefix': {'help': 'Ignore lines in input and join tables that start with the comment PREFIX, e.g. "#"', 'metavar': 'PREFIX'},
-        '--comment-regex': {'help': 'Ignore lines in input and join tables that contain the comment REGEX.', 'metavar': 'REGEX'},
-        '--encoding': {'default': 'utf-8', 'help': 'Manually set csv encoding', 'metavar': 'ENCODING'},
-        '--trim-spaces': {'boolean': true, 'help': 'Trim leading and trailing spaces from fields'},
-        '--out-format': {'default': 'input', 'help': 'Output format. Supported values: ' + out_format_names.map(v => `"${v}"`).join(', '), 'metavar': 'FORMAT'},
-        '--out-delim': {'help': 'Output delim. Use with "out-policy". Overrides out-format', 'metavar': 'DELIM'},
-        '--out-policy': {'help': 'Output policy. Use with "out-delim". Overrides out-format', 'metavar': 'POLICY'},
-        '--error-format': {'default': 'hr', 'help': 'Errors and warnings format. [hr|json]', 'hidden': true},
-        '--version': {'boolean': true, 'help': 'Print RBQL version and exit'},
-        '--init-source-file': {'help': 'Path to init source file to use instead of ~/.rbql_init_source.js', 'hidden': true}
+function show_help(options, description, epilog) {
+    if (description)
+        console.log(description);
+    console.log('Options:');
+    for (let key of Object.keys(options)) {
+        let opt = options[key];
+        if (opt.hidden) {
+            continue;
+        }
+        let flag = `--${key}`;
+        if (opt.short) {
+            flag = `-${opt.short}, ${flag}`;
+        }
+        let metavar = opt.metavar ? ' ' + opt.metavar : '';
+        console.log('  ' + flag + metavar);
+        if (opt.default !== undefined && opt.type !== 'boolean') {
+            console.log('      Default: "' + opt.default + '"');
+        }
+        console.log('      ' + opt.help);
+        console.log();
+    }
+    if (epilog)
+        console.log(epilog);
+}
+
+
+function parse_cli_args(raw_args, options, description, epilog) {
+    let parse_options = Object.assign({}, options, {
+        help: { type: 'boolean', short: 'h', default: false, help: 'Show this help message and exit' }
+    });
+    let values = null;
+    try {
+        values = util.parseArgs({ args: raw_args, options: parse_options, strict: true, allowPositionals: false }).values;
+    } catch (e) {
+        console.error('Error: ' + e.message);
+        process.exit(1);
+    }
+    if (values.help) {
+        show_help(parse_options, description, epilog);
+        process.exit(0);
+    }
+    return Object.assign({}, values);
+}
+
+
+function run_csv_mode(raw_args) {
+    let options = {
+        'input': { type: 'string', help: 'Read csv table from FILE instead of stdin. Required in interactive mode', metavar: 'FILE' },
+        'query': { type: 'string', help: 'Query string in rbql. Run in interactive mode if empty', metavar: 'QUERY' },
+        'output': { type: 'string', help: 'Write output table to FILE instead of stdout', metavar: 'FILE' },
+        'delim': { type: 'string', help: 'Delimiter character or multicharacter string, e.g. "," or "###". Can be autodetected in interactive mode', metavar: 'DELIM' },
+        'policy': { type: 'string', help: 'Split policy, see the explanation below. Supported values: "simple", "quoted", "quoted_rfc", "whitespace", "monocolumn". Can be autodetected in interactive mode', metavar: 'POLICY' },
+        'with-headers': { type: 'boolean', default: false, help: 'Indicates that input (and join) table has header' },
+        'comment-prefix': { type: 'string', help: 'Ignore lines in input and join tables that start with the comment PREFIX, e.g. "#"', metavar: 'PREFIX' },
+        'comment-regex': { type: 'string', help: 'Ignore lines in input and join tables that contain the comment REGEX.', metavar: 'REGEX' },
+        'encoding': { type: 'string', default: 'utf-8', help: 'Manually set csv encoding', metavar: 'ENCODING' },
+        'trim-spaces': { type: 'boolean', default: false, help: 'Trim leading and trailing spaces from fields' },
+        'out-format': { type: 'string', default: 'input', help: 'Output format. Supported values: ' + out_format_names.map(v => `"${v}"`).join(', '), metavar: 'FORMAT' },
+        'out-delim': { type: 'string', help: 'Output delim. Use with "out-policy". Overrides out-format', metavar: 'DELIM' },
+        'out-policy': { type: 'string', help: 'Output policy. Use with "out-delim". Overrides out-format', metavar: 'POLICY' },
+        'error-format': { type: 'string', default: 'hr', help: 'Errors and warnings format. [hr|json]', hidden: true },
+        'version': { type: 'boolean', default: false, help: 'Print RBQL version and exit' },
+        'init-source-file': { type: 'string', help: 'Path to init source file to use instead of ~/.rbql_init_source.js', hidden: true }
     };
-    let parsed_args = cli_parser.parse_cmd_args(process.argv, scheme, csv_tool_description, csv_epilog);
+    let parsed_args = parse_cli_args(raw_args, options, csv_tool_description, csv_epilog);
     do_csv_main(parsed_args).then(() => {}).catch(error_info => { show_exception(error_info); process.exit(1); });
 }
 
 
-function run_json_mode(args) {
-    var scheme = {
-        '--input': {'help': 'Read csv table from FILE instead of stdin. Required in interactive mode', 'metavar': 'FILE'},
-        '--query': {'help': 'Query string in rbql. Run in interactive mode if empty', 'metavar': 'QUERY'},
-        '--output': {'help': 'Write output table to FILE instead of stdout', 'metavar': 'FILE'},
-        '--nested-table-path-parts': {'help': 'JSON array that encodes the path to the nested dataset e.g. ["dataset", "records"]', 'metavar': 'PARTS'},
-        '--unwrap': {'boolean': true, 'help': 'Unwrap root json array and use its elements as input records'},
-        '--pretty-output': {'boolean': true, 'help': 'Pretty-print output'},
-        '--init-source-file': {'help': 'Path to init source file to use instead of ~/.rbql_init_source.js', 'hidden': true}
+function run_json_mode(raw_args) {
+    let options = {
+        'input': { type: 'string', help: 'Read csv table from FILE instead of stdin. Required in interactive mode', metavar: 'FILE' },
+        'query': { type: 'string', help: 'Query string in rbql. Run in interactive mode if empty', metavar: 'QUERY' },
+        'output': { type: 'string', help: 'Write output table to FILE instead of stdout', metavar: 'FILE' },
+        'nested-table-path-parts': { type: 'string', help: 'JSON array that encodes the path to the nested dataset e.g. ["dataset", "records"]', metavar: 'PARTS' },
+        'unwrap': { type: 'boolean', default: false, help: 'Unwrap root json array and use its elements as input records' },
+        'pretty-output': { type: 'boolean', default: false, help: 'Pretty-print output' },
+        'init-source-file': { type: 'string', help: 'Path to init source file to use instead of ~/.rbql_init_source.js', hidden: true }
     };
-    let parsed_args = cli_parser.parse_cmd_args(args, scheme, json_tool_description, json_epilog);
+    let parsed_args = parse_cli_args(raw_args, options, json_tool_description, json_epilog);
     do_json_main(parsed_args).then(() => {}).catch(error_info => { show_exception(error_info); process.exit(1); });
 }
 
 
 function main() {
-    if (process.argv[2] == 'json') {
-        // TODO consider if this is a reliable way to remove the `json` element.
-        let args_without_json = process.argv.slice(0, 2).concat(process.argv.slice(3));
-        run_json_mode(args_without_json);
+    let raw_args = process.argv.slice(2);
+    if (raw_args[0] == 'json') {
+        run_json_mode(raw_args.slice(1));
         return;
     }
-    run_csv_mode();
+    run_csv_mode(raw_args);
 }
 
 

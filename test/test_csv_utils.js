@@ -3,9 +3,9 @@ const path = require('path');
 const fs = require('fs');
 const readline = require('readline');
 const stream = require('stream');
+const util = require('util');
 
 const csv_utils = require('../rbql-js/csv_utils.js');
-const cli_parser = require('../rbql-js/cli_parser.js');
 const test_common = require('./test_common.js');
 
 var rbql_csv = null;
@@ -765,19 +765,15 @@ function run_random_csv_mode(random_csv_table_path) {
 function main() {
     console.log('Starting JS unit tests');
 
-    var scheme = {
-        '--run-random-csv-mode': {'help': 'run in random csv mode'},
-        '--dbg': {'boolean': true, 'help': 'Run tests in debug mode (require worker template from a tmp module file)'}
-    };
-    var args = cli_parser.parse_cmd_args(process.argv, scheme);
+    let args = util.parseArgs({ options: { 'run-random-csv-mode': { type: 'string' }, dbg: { type: 'boolean', default: false } } }).values;
 
-    if (args.hasOwnProperty('run-random-csv-mode')) {
+    if (args['run-random-csv-mode'] !== undefined) {
         let random_table_path = args['run-random-csv-mode'];
         run_random_csv_mode(random_table_path);
         return;
     }
 
-    debug_mode = args['dbg'];
+    debug_mode = args.dbg;
 
     rbql_csv = require('../rbql-js/rbql_csv.js');
     rbql = require('../rbql-js/rbql.js');

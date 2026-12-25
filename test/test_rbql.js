@@ -1,5 +1,5 @@
 const fs = require('fs');
-const cli_parser = require('../rbql-js/cli_parser.js');
+const util = require('util');
 const test_common = require('./test_common.js');
 var rbql = null;
 
@@ -475,12 +475,9 @@ async function test_everything() {
 
 function main() {
     console.log('Starting JS unit tests');
-    var scheme = {
-        '--dbg': {'boolean': true, 'help': 'Run tests in debug mode (require worker template from a tmp module file)'}
-    };
-    var args = cli_parser.parse_cmd_args(process.argv, scheme);
+    let args = util.parseArgs({ options: { dbg: { type: 'boolean', default: false } } }).values;
 
-    debug_mode = args['dbg'];
+    debug_mode = args.dbg;
     test_common.set_debug_mode(debug_mode);
 
     rbql = require('../rbql-js/rbql.js')
