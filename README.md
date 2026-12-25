@@ -101,6 +101,7 @@ SELECT a2 AS region, count(*) AS cnt GROUP BY a2 | SELECT * ORDER BY a.cnt DESC
 Join table B can be referenced either by its file path or by its name - an arbitrary string which the user should provide before executing the JOIN query.  
 RBQL supports _STRICT LEFT JOIN_ which is like _LEFT JOIN_, but generates an error if any key in the left table "A" doesn't have exactly one matching key in the right table "B".  
 Table B path can be either relative to the working dir, relative to the main table or absolute.  
+If table B path contains spaces it must be quoted, e.g. `JOIN "/path/to/my table.csv" ON a1 == b1`  
 Limitation: _JOIN_ statements can't contain Python/JS expressions and must have the following form: _<JOIN\_KEYWORD> (/path/to/table.tsv | table_name ) ON a... == b... [AND a... == b... [AND ... ]]_
 
 To join more than 2 table in one query use chaining pipe `|` operator. Example:

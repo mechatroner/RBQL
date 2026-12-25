@@ -227,6 +227,11 @@ class TestRBQLQueryParsing(unittest.TestCase):
         e = cm.exception
         self.assertTrue(str(e).find('Invalid join syntax') != -1)
 
+        string_literals = ['"foo bar"', r"'C:\Users\new user\test.csv'"]
+        self.assertEqual('file.tsv', rbql_engine.resolve_table_id('file.tsv', string_literals))
+        self.assertEqual('foo bar', rbql_engine.resolve_table_id('___RBQL_STRING_LITERAL0___', string_literals))
+        self.assertEqual(r'C:\Users\new user\test.csv', rbql_engine.resolve_table_id('___RBQL_STRING_LITERAL1___', string_literals))
+
         self.assertEqual((['safe_join_get(record_a, 0)'], [1]), rbql_engine.resolve_join_variables({'a1': vinf(True, 0), 'a2': vinf(True, 1)}, {'b1': vinf(True, 0), 'b2': vinf(True, 1)}, [('a1', 'b2')], []))
 
         with self.assertRaises(Exception) as cm:
