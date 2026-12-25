@@ -183,6 +183,16 @@ async function test_json_iterator() {
     test_common.assert_objects_are_equal(records, [[{'col_1': 'foo', 'col_2': 'bar'}]]);
 }
 
+async function test_json_iterator_final_scalar() {
+    for (let value of [0, -1.5, true, false, null]) {
+        let input_stream = stream.Readable.from(['1\n', ...JSON.stringify(value)]);
+        let input_iterator = new rbql_json.StreamingJsonIterator(input_stream);
+        test_common.assert_objects_are_equal([1], await input_iterator.get_record());
+        test_common.assert_objects_are_equal([value], await input_iterator.get_record());
+        test_common.assert_objects_are_equal(null, await input_iterator.get_record());
+    }
+}
+
 async function test_nested_table_json_iterator_in_memory_array() {
     let input_data = JSON.stringify({ meta: 1, rows: [{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }] });
     let writer_stream = new test_common.PseudoWritable();
@@ -467,6 +477,7 @@ async function test_everything() {
     run_all_json_balancing_iterator_tests();
     await test_json_lines_writer();
     await test_json_iterator();
+    await test_json_iterator_final_scalar();
     await test_nested_table_json_iterator_in_memory_array();
     await test_nested_table_json_iterator_in_memory_kv_object();
     await test_nested_table_json_iterator_invalid_path();

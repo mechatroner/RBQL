@@ -694,6 +694,11 @@ class StreamingJsonIterator extends rbql.RBQLInputIterator {
         } catch (e) {
             this.store_or_propagate_exception(e);
         }
+        this.drain_parsed_records();
+    };
+
+
+    drain_parsed_records() {
         while (!this.balancing_iterator.empty()) {
             try {
                 this.produced_records_queue.enqueue([this.balancing_iterator.advance()]);
@@ -713,7 +718,9 @@ class StreamingJsonIterator extends rbql.RBQLInputIterator {
         } catch (e) {
             this.store_or_propagate_exception(e);
         }
-        // This last call is needed so that null is dequeued from the queue which initiaties the query completion.
+        // A final number, boolean or null without trailing whitespace is only parsed by finish().
+        this.drain_parsed_records();
+        // Resolve a pending read at EOF even if finish() produced no record.
         this.try_resolve_next_record();
     };
 
