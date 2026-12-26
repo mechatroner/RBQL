@@ -1019,6 +1019,14 @@ def parse_join_expression(src):
     return (table_id, variable_pairs)
 
 
+def resolve_table_id(table_id, string_literals):
+    # Table path can be quoted if it contains spaces. The quoted text is used as is, without unescaping, because "\" is a path separator on Windows.
+    match = re.match('^___RBQL_STRING_LITERAL([0-9]+)___$', table_id)
+    if match is None:
+        return table_id
+    return string_literals[int(match.group(1))][1:-1]
+
+
 def resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals):
     lhs_variables = []
     rhs_indices = []
@@ -1516,6 +1524,7 @@ def shallow_parse_input_query(query_text, input_iterator, tables_registry, query
         if tables_registry is None:
             raise RbqlParsingError('JOIN operations are not supported by the application') # UT JSON
         rhs_table_id, variable_pairs = parse_join_expression(rb_actions[JOIN]['text'])
+        rhs_table_id = resolve_table_id(rhs_table_id, string_literals)
         join_record_iterator = tables_registry.get_iterator_by_table_id(rhs_table_id, 'b')
         if join_record_iterator is None:
             raise RbqlParsingError('Unable to find join table: "{}"'.format(rhs_table_id)) # UT JSON CSV

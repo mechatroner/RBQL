@@ -650,5 +650,25 @@
             "The first record in JOIN file countries.csv was also treated as header (and skipped)",
             "The first record in JOIN file country_capitals.csv was also treated as header (and skipped)"
         ]
+    },
+    {
+        "test_name": "join path with spaces in double quotes",
+        "input_table_path": "csv_files/country_capitals.csv",
+        "expected_output_table_path": "csv_files/expected_result_quoted_join_path.csv",
+        "csv_separator": ",",
+        "csv_policy": "quoted",
+        "csv_encoding": "utf-8",
+        "query_python": "select top 3 a1, b2 join \"country capitals.csv\" on a1 == b1",
+        "query_js": "select top 3 a1, b2 join \"country capitals.csv\" on a1 == b1"
+    },
+    {
+        "test_name": "join path with spaces in single quotes",
+        "input_table_path": "csv_files/country_capitals.csv",
+        "expected_output_table_path": "csv_files/expected_result_quoted_join_path.csv",
+        "csv_separator": ",",
+        "csv_policy": "quoted",
+        "csv_encoding": "utf-8",
+        "query_python": "select top 3 a1, b2 join 'country capitals.csv' on a1 == b1",
+        "query_js": "select top 3 a1, b2 join 'country capitals.csv' on a1 == b1"
     }
 ]

@@ -1191,6 +1191,13 @@ function parse_join_expression(src) {
 }
 
 
+function resolve_table_id(table_id, string_literals) {
+    // Table path can be quoted if it contains spaces. The quoted text is used as is, without unescaping, because "\" is a path separator on Windows.
+    let match = /^___RBQL_STRING_LITERAL([0-9]+)___$/.exec(table_id);
+    return match === null ? table_id : string_literals[parseInt(match[1])].slice(1, -1);
+}
+
+
 function resolve_join_variables(input_variables_map, join_variables_map, variable_pairs, string_literals) {
     let lhs_variables = [];
     let rhs_indices = [];
@@ -1885,6 +1892,7 @@ async function shallow_parse_input_query(query_text, input_iterator, join_tables
         if (join_tables_registry === null)
             throw new RbqlParsingError('JOIN operations are not supported by the application');
         var [rhs_table_id, variable_pairs] = parse_join_expression(rb_actions[JOIN]['text']);
+        rhs_table_id = resolve_table_id(rhs_table_id, string_literals);
         let join_record_iterator = join_tables_registry.get_iterator_by_table_id(rhs_table_id);
         if (!join_record_iterator)
             throw new RbqlParsingError(`Unable to find join table: "${rhs_table_id}"`);
@@ -2043,6 +2051,7 @@ exports.separate_actions = separate_actions;
 exports.separate_string_literals = separate_string_literals;
 exports.combine_string_literals = combine_string_literals;
 exports.parse_join_expression = parse_join_expression;
+exports.resolve_table_id = resolve_table_id;
 exports.resolve_join_variables = resolve_join_variables;
 exports.translate_update_expression = translate_update_expression;
 exports.translate_select_expression = translate_select_expression;
