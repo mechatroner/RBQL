@@ -795,6 +795,22 @@
         "query_js": "select distinct count a1 where parseInt(a2) > 10"
     },
     {
+        "test_name": "distinct_count_with_header",
+        "input_table": [
+            ["Paris", "31"],
+            ["Rome", "25"],
+            ["Paris", "40"]
+        ],
+        "input_column_names": ["city", "age"],
+        "expected_output_table": [
+            [2, "Paris"],
+            [1, "Rome"]
+        ],
+        "expected_output_header": ["count", "city"],
+        "query_python": "select distinct count a.city",
+        "query_js": "select distinct count a.city"
+    },
+    {
         "test_name": "distinct_count_order_asc_limit",
         "input_table": [
             ["cde", "1234"],

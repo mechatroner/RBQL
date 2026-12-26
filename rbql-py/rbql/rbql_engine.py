@@ -1569,6 +1569,9 @@ def shallow_parse_input_query(query_text, input_iterator, tables_registry, query
             # It would decouple header guessing/generation from using it for output. we can actually apply it for csv only.
             # CSV and JSON would have the same logic to generate the header without the input header hack for json version.
             output_header = select_output_header_best_effort(input_header, join_header, column_infos)
+        if 'distinct_count' in rb_actions[SELECT] and output_header is not None:
+            # UniqCountWriter puts the count in front of each record, so the header needs a column for it too.
+            output_header = ['count'] + output_header
         query_context.select_expression = select_expression
         query_context.writer.set_header(output_header)
 

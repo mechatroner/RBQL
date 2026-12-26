@@ -1924,20 +1924,25 @@ async function shallow_parse_input_query(query_text, input_iterator, join_tables
 
     if (rb_actions.hasOwnProperty(SELECT)) {
         query_context.top_count = find_top(rb_actions);
+        let output_header = null;
         if (rb_actions.hasOwnProperty(EXCEPT)) {
             if (rb_actions.hasOwnProperty(JOIN)) {
                 throw new RbqlParsingError('EXCEPT and JOIN are not allowed in the same query');
             }
-            let [output_header, select_expression] = translate_except_expression(rb_actions[EXCEPT]['text'], input_variables_map, string_literals, input_header);
+            let select_expression = null;
+            [output_header, select_expression] = translate_except_expression(rb_actions[EXCEPT]['text'], input_variables_map, string_literals, input_header);
             query_context.select_expression = select_expression;
-            query_context.writer.set_header(output_header);
         } else {
             let [select_expression, select_expression_for_header] = translate_select_expression(rb_actions[SELECT]['text']);
             query_context.select_expression = combine_string_literals(select_expression, string_literals);
             let column_infos = adhoc_parse_select_expression_to_column_infos(select_expression_for_header, string_literals);
-            let output_header = select_output_header(input_header, join_header, column_infos);
-            query_context.writer.set_header(output_header);
+            output_header = select_output_header(input_header, join_header, column_infos);
         }
+        if (rb_actions[SELECT].hasOwnProperty('distinct_count') && output_header !== null) {
+            // UniqCountWriter puts the count in front of each record, so the header needs a column for it too.
+            output_header = ['count'].concat(output_header);
+        }
+        query_context.writer.set_header(output_header);
 
         query_context.writer = new TopWriter(query_context.writer, query_context.top_count);
         if (rb_actions[SELECT].hasOwnProperty('distinct_count')) {
