@@ -274,6 +274,12 @@ function find_in_table(table, token) {
 
 
 function test_split() {
+    let multi = csv_utils.split_quoted_str('a###"b###c"###', '###');
+    test_common.assert_arrays_are_equal(multi[0], ['a', 'b###c', '']);
+    test_common.assert(!multi[1]);
+    test_common.assert_arrays_are_equal(csv_utils.split_quoted_str('a###"b###c"###', '###', true)[0], ['a', '"b###c"', '']);
+    test_common.assert_arrays_are_equal(csv_utils.split_quoted_str('"a"###b#', '###')[0], ['a', 'b#']);
+
 
     test_common.assert_arrays_are_equal(csv_utils.split_quoted_str(' aaa, " aaa, bbb " , ccc , ddd ', ',', true)[0], [' aaa', ' " aaa, bbb " ', ' ccc ', ' ddd ']);
     test_common.assert_arrays_are_equal(csv_utils.split_quoted_str(' aaa, " aaa, bbb " , ccc , ddd ', ',', false)[0], [' aaa', ' aaa, bbb ', ' ccc ', ' ddd ']);
