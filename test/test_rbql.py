@@ -7,6 +7,8 @@ import os
 import sys
 import json
 import random
+import tempfile
+import shutil
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 # Use insert instead of append to make sure that we are using local rbql here.
@@ -43,6 +45,23 @@ def prepare_and_parse_select_expression_to_column_infos(select_part):
     column_infos = rbql_engine.ast_parse_select_expression_to_column_infos_best_effort(combined_select_expression_for_ast)
     return column_infos
 
+
+
+class TestJoinDelimiter(unittest.TestCase):
+    def test_join_delimiter(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        source = os.path.join(directory, 'input.tsv')
+        output = os.path.join(directory, 'out.tsv')
+        with open(source, 'wb') as stream:
+            stream.write(b'1\titem\n')
+        with open(os.path.join(directory, 'lookup.csv'), 'wb') as stream:
+            stream.write(b'1,"a,b"\n')
+        query = 'select a2, b2 join lookup.csv on a1 == b1'
+        for options, expected in [({}, b''), ({'join_delim': ','}, b'item\ta,b'), ({'join_delim': ',', 'join_policy': 'simple'}, b'item\t"a')]:
+            rbql_csv.query_csv(query, source, '\t', 'simple', output, '\t', 'simple', 'utf-8', [], False, user_init_code='pass', **options)
+            with open(output, 'rb') as stream:
+                self.assertEqual(expected, stream.read().strip())
 
 
 class TestGetVariablesMap(unittest.TestCase):

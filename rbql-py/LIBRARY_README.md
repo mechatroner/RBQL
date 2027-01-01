@@ -73,7 +73,7 @@ Run user query against input_path CSV file and save it as output_path CSV file.
 
 #### Signature:  
   
-`rbql.query_csv(query_text, input_path, input_delim, input_policy, output_path, output_delim, output_policy, csv_encoding, output_warnings, with_headers, comment_prefix=None, user_init_code='', colorize_output=False, strip_whitespaces=False)`
+`rbql.query_csv(query_text, input_path, input_delim, input_policy, output_path, output_delim, output_policy, csv_encoding, output_warnings, with_headers, comment_prefix=None, user_init_code='', colorize_output=False, strip_whitespaces=False, comment_regex=None, join_delim=None, join_policy=None)`
   
 #### Parameters:
 * _user_query_: **string**  
@@ -85,6 +85,8 @@ Run user query against input_path CSV file and save it as output_path CSV file.
 * _input_policy_: **string**  
   allowed values: `'simple'`, `'quoted'`  
   along with input_delim defines CSV dialect of input table. "quoted" means that separator can be escaped inside double quoted fields  
+* _join_delim_: optional separator for the JOIN table. Defaults to the input separator.
+* _join_policy_: optional split policy for the JOIN table. Defaults to the input policy unless a JOIN separator is supplied. In that case commas and semicolons use quoted parsing, spaces use whitespace parsing and other separators use simple parsing.
 * _output_path_: **string**  
   path of the output csv table  
 * _output_delim_: **string**  

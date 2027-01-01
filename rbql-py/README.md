@@ -4,6 +4,15 @@ RBQL is best suited for data transformation, data cleaning, and analytical queri
 [Official Site](https://rbql.org/)
 
 
+### Joining files with different delimiters
+
+To join a CSV file with a tab-separated lookup table, use `--join-delim`:
+
+    rbql-py --input items.csv --delim , --join-delim TAB --query "select a1, b2 join lookup.tsv on a1 == b1"
+
+Use --join-policy to override the split policy inferred from the JOIN delimiter.
+Without either option, the JOIN table uses the input delimiter and policy.
+
 ### Using RBQL as a Python library
 
 If you want to use rbql module as a python library for your own app - please read [API Documentation](https://github.com/mechatroner/RBQL/blob/master/rbql-py/LIBRARY_README.md#using-rbql-as-python-library)  
