@@ -24,6 +24,15 @@ def read_user_init_code(rbql_init_source_path):
         return src.read()
 
 
+def get_default_policy(delim):
+    if delim in [';', ',']:
+        return 'quoted'
+    elif delim == ' ':
+        return 'whitespace'
+    else:
+        return 'simple'
+
+
 def normalize_delim(delim):
     if delim == 'TAB':
         return '\t'
@@ -534,7 +543,7 @@ class FileSystemCSVRegistry(rbql_engine.RBQLTableRegistry):
         return result
 
 
-def query_csv(query_text, input_path, input_delim, input_policy, output_path, output_delim, output_policy, csv_encoding, output_warnings, with_headers, comment_prefix=None, user_init_code='', colorize_output=False, strip_whitespaces=False, comment_regex=None):
+def query_csv(query_text, input_path, input_delim, input_policy, output_path, output_delim, output_policy, csv_encoding, output_warnings, with_headers, comment_prefix=None, user_init_code='', colorize_output=False, strip_whitespaces=False, comment_regex=None, join_delim=None, join_policy=None):
     output_stream, close_output_on_finish = (None, False)
     input_stream, close_input_on_finish = (None, False)
     join_tables_registry = None
@@ -542,15 +551,20 @@ def query_csv(query_text, input_path, input_delim, input_policy, output_path, ou
         output_stream, close_output_on_finish = (sys.stdout, False) if output_path is None else (open(output_path, 'wb'), True)
         input_stream, close_input_on_finish = (sys.stdin, False) if input_path is None else (open(input_path, 'rb'), True)
 
-        if input_delim == '"' and input_policy == 'quoted':
-            raise rbql_engine.RbqlIOHandlingError('Double quote delimiter is incompatible with "quoted" policy')
-        if input_delim != ' ' and input_policy == 'whitespace':
-            raise rbql_engine.RbqlIOHandlingError('Only whitespace " " delim is supported with "whitespace" policy')
+        if join_policy is None:
+            join_policy = input_policy if join_delim is None else get_default_policy(join_delim)
+        if join_delim is None:
+            join_delim = input_delim
+        for delim, policy in [(input_delim, input_policy), (join_delim, join_policy)]:
+            if delim == '"' and policy == 'quoted':
+                raise rbql_engine.RbqlIOHandlingError('Double quote delimiter is incompatible with "quoted" policy')
+            if delim != ' ' and policy == 'whitespace':
+                raise rbql_engine.RbqlIOHandlingError('Only whitespace " " delim is supported with "whitespace" policy')
 
         if not is_ascii(query_text) and csv_encoding == 'latin-1':
             raise rbql_engine.RbqlIOHandlingError('To use non-ascii characters in query enable UTF-8 encoding instead of latin-1/binary')
 
-        if (not is_ascii(input_delim) or not is_ascii(output_delim)) and csv_encoding == 'latin-1':
+        if (not is_ascii(input_delim) or not is_ascii(join_delim) or not is_ascii(output_delim)) and csv_encoding == 'latin-1':
             raise rbql_engine.RbqlIOHandlingError('To use non-ascii separators enable UTF-8 encoding instead of latin-1/binary')
 
         # FIXME Consider moving the logic for readig from the default file into the client - cli app or the editor extension adapter layer. Both in JSON and CSV and in js version.
@@ -560,7 +574,7 @@ def query_csv(query_text, input_path, input_delim, input_policy, output_path, ou
             user_init_code = read_user_init_code(default_init_source_path)
 
         input_file_dir = None if not input_path else os.path.dirname(input_path)
-        join_tables_registry = FileSystemCSVRegistry(input_file_dir, input_delim, input_policy, csv_encoding, with_headers, comment_prefix, strip_whitespaces, comment_regex)
+        join_tables_registry = FileSystemCSVRegistry(input_file_dir, join_delim, join_policy, csv_encoding, with_headers, comment_prefix, strip_whitespaces, comment_regex)
         input_iterator = CSVRecordIterator(input_stream, csv_encoding, input_delim, input_policy, with_headers, comment_prefix=comment_prefix, strip_whitespaces=strip_whitespaces, comment_regex=comment_regex)
         output_writer = CSVWriter(output_stream, close_output_on_finish, csv_encoding, output_delim, output_policy, colorize_output=colorize_output)
         if debug_mode:

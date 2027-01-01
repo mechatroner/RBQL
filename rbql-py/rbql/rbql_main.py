@@ -32,15 +32,6 @@ policy_names = ['quoted', 'simple', 'whitespace', 'quoted_rfc', 'monocolumn']
 out_format_names = ['csv', 'tsv', 'input']
 
 
-def get_default_policy(delim):
-    if delim in [';', ',']:
-        return 'quoted'
-    elif delim == ' ':
-        return 'whitespace'
-    else:
-        return 'simple'
-
-
 def show_error(error_type, error_msg, is_interactive):
     if is_interactive:
         if os.name == 'nt': # Windows does not support terminal colors
@@ -65,7 +56,7 @@ def run_with_python_csv(args, is_interactive):
     if args.debug_mode:
         rbql_csv.set_debug_mode()
     delim = rbql_csv.normalize_delim(args.delim)
-    policy = args.policy if args.policy is not None else get_default_policy(delim)
+    policy = args.policy if args.policy is not None else rbql_csv.get_default_policy(delim)
     query = args.query
     with_headers = args.with_headers
     input_path = args.input
@@ -79,7 +70,8 @@ def run_with_python_csv(args, is_interactive):
     error_type, error_msg = None, None
     try:
         user_init_code = rbql_csv.read_user_init_code(args.init_source_file) if args.init_source_file is not None else ''
-        rbql_csv.query_csv(query, input_path, delim, policy, output_path, out_delim, out_policy, csv_encoding, warnings, with_headers, args.comment_prefix, user_init_code, args.color, strip_whitespaces=args.strip_spaces, comment_regex=args.comment_regex)
+        rbql_csv.query_csv(query, input_path, delim, policy, output_path, out_delim, out_policy, csv_encoding, warnings, with_headers, args.comment_prefix, user_init_code, args.color, strip_whitespaces=args.strip_spaces, comment_regex=args.comment_regex,
+                           join_delim=rbql_csv.normalize_delim(args.join_delim), join_policy=args.join_policy)
     except Exception as e:
         if args.debug_mode:
             raise
@@ -314,7 +306,7 @@ def start_preview_mode_csv(args):
         return
     if args.delim is not None:
         delim = rbql_csv.normalize_delim(args.delim)
-        policy = args.policy if args.policy is not None else get_default_policy(delim)
+        policy = args.policy if args.policy is not None else rbql_csv.get_default_policy(delim)
     else:
         delim, policy = autodetect_delim_policy(input_path, args.encoding, args.comment_prefix, args.comment_regex)
         if delim is None:
@@ -374,6 +366,8 @@ def csv_main():
     parser.add_argument('--input', metavar='FILE', help='read csv table from FILE instead of stdin. Required in interactive mode')
     parser.add_argument('--delim', help='delimiter character or multicharacter string, e.g. "," or "###". Can be autodetected in interactive mode')
     parser.add_argument('--policy', help='CSV split policy, see the explanation below. Can be autodetected in interactive mode', choices=policy_names)
+    parser.add_argument('--join-delim', help='delimiter for the JOIN table (defaults to the input delimiter)')
+    parser.add_argument('--join-policy', choices=policy_names, help='split policy for the JOIN table (inferred from --join-delim, otherwise uses the input policy)')
     parser.add_argument('--with-headers', action='store_true', help='indicates that input (and join) table has header')
     parser.add_argument('--comment-prefix', metavar='PREFIX', help='ignore lines in input and join tables that start with the comment PREFIX, e.g. "#"')
     parser.add_argument('--comment-regex', metavar='REGEX', help='ignore lines in input and join tables that contain the comment REGEX')
