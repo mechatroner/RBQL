@@ -2,6 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const util = require('util');
+const {finished} = require('stream');
 
 const rbql = require('./rbql.js');
 const csv_utils = require('./csv_utils.js');
@@ -160,11 +161,12 @@ class CSVRecordIterator extends rbql.RBQLInputIterator {
             // 2. Scanning buffer chunks for non-continuation utf-8 bytes from the end of the buffer:
             //    src_buffer -> (buffer_before, buffer_after) where buffer_after is very small(a couple of bytes) and buffer_before is large and ends with a non-continuation bytes
             // 3. Internal buffer to store small tail part from the previous buffer
-            this.decoder = new util.TextDecoder(encoding, {fatal: true, stream: true});
+            this.decoder = new util.TextDecoder(encoding, {fatal: true});
         }
 
         this.input_exhausted = false;
         this.started = false;
+        this.pause_between_chunks = false;
 
         this.utf8_bom_removed = false; // BOM doesn't get automatically removed by the decoder when utf-8 file is treated as latin-1
         this.first_defective_line = null;
@@ -275,8 +277,6 @@ class CSVRecordIterator extends rbql.RBQLInputIterator {
     async get_record() {
         if (!this.started)
             await this.start();
-        if (this.stream && this.stream.isPaused())
-            this.stream.resume();
 
         let parent_iterator = this;
         let current_record_promise = new Promise(function(resolve, reject) {
@@ -284,6 +284,8 @@ class CSVRecordIterator extends rbql.RBQLInputIterator {
             parent_iterator.reject_current_record = reject;
         });
         this.try_resolve_next_record();
+        if (this.stream && this.stream.isPaused() && (!this.pause_between_chunks || this.resolve_current_record))
+            this.stream.resume();
         return current_record_promise;
     };
 
@@ -360,9 +362,11 @@ class CSVRecordIterator extends rbql.RBQLInputIterator {
 
     process_data_stream_chunk(data_chunk) {
         let decoded_string = null;
-        if (this.decoder) {
+        if (typeof data_chunk == 'string') {
+            decoded_string = data_chunk;
+        } else if (this.decoder) {
             try {
-                decoded_string = this.decoder.decode(data_chunk);
+                decoded_string = this.decoder.decode(data_chunk, {stream: true});
             } catch (e) {
                 if (e instanceof TypeError) {
                     this.store_or_propagate_exception(new RbqlIOHandlingError(utf_decoding_error));
@@ -374,7 +378,9 @@ class CSVRecordIterator extends rbql.RBQLInputIterator {
         } else {
             decoded_string = data_chunk.toString(this.encoding);
         }
-        let line_starts_with_lf = decoded_string.length && decoded_string[0] == '\n';
+        if (!decoded_string.length)
+            return;
+        let line_starts_with_lf = decoded_string[0] == '\n';
         let first_line_index = line_starts_with_lf && this.partially_decoded_line_ends_with_cr ? 1 : 0;
         this.partially_decoded_line_ends_with_cr = decoded_string.length && decoded_string[decoded_string.length - 1] == '\r';
         let lines = csv_utils.split_lines(decoded_string);
@@ -414,6 +420,15 @@ class CSVRecordIterator extends rbql.RBQLInputIterator {
 
     process_data_stream_end() {
         this.input_exhausted = true;
+        if (this.decoder) {
+            // A final partial UTF-8 character is only an error at end of stream.
+            try {
+                this.decoder.decode();
+            } catch (e) {
+                this.store_or_propagate_exception(e instanceof TypeError ? new RbqlIOHandlingError(utf_decoding_error) : e);
+                return;
+            }
+        }
         if (this.partially_decoded_line.length) {
             let last_line = this.partially_decoded_line;
             this.partially_decoded_line = '';
@@ -437,8 +452,15 @@ class CSVRecordIterator extends rbql.RBQLInputIterator {
             return;
         this.started = true;
         if (this.stream) {
-            this.stream.on('data', (data_chunk) => { this.process_data_stream_chunk(data_chunk); });
-            this.stream.on('end', () => { this.process_data_stream_end(); });
+            this.on_data = data_chunk => {
+                this.process_data_stream_chunk(data_chunk);
+                // Drain buffered records before requesting the next chunk.
+                if (this.pause_between_chunks && !this.resolve_current_record)
+                    this.stream.pause();
+            };
+            this.on_end = () => this.process_data_stream_end();
+            this.stream.on('data', this.on_data);
+            this.stream.on('end', this.on_end);
         } else {
             let parent_iterator = this;
             return new Promise(function(resolve, reject) {
@@ -475,7 +497,8 @@ class CSVWriter extends rbql.RBQLOutputWriter {
         this.encoding = encoding;
         if (encoding)
             this.stream.setDefaultEncoding(encoding);
-        this.stream.on('error', (error_obj) => { this.store_first_error(error_obj); })
+        this.on_error = error_obj => this.store_first_error(error_obj);
+        this.stream.on('error', this.on_error);
         this.delim = delim;
         this.policy = policy;
         this.line_separator = line_separator;
@@ -562,15 +585,13 @@ class CSVWriter extends rbql.RBQLOutputWriter {
     };
 
     async do_write(fields) {
-        this.stream.write(this.polymorphic_join(fields));
-        this.stream.write(this.line_separator);
-        let writer_error = this.first_error;
-        return new Promise(function(resolve, reject) {
-            if (writer_error !== null) {
-                reject(writer_error);
-            } else {
+        if (this.first_error !== null)
+            throw this.first_error;
+        let line = this.polymorphic_join(fields) + this.line_separator;
+        return new Promise((resolve, reject) => {
+            // Continue buffering until the writable reaches its high water mark.
+            if (this.stream.write(line, err => err ? reject(err) : resolve()) !== false)
                 resolve();
-            }
         });
     }
 
@@ -599,21 +620,15 @@ class CSVWriter extends rbql.RBQLOutputWriter {
 
 
     async finish() {
-        let close_stream_on_finish = this.close_stream_on_finish;
-        let output_stream = this.stream;
-        let output_encoding = this.encoding;
-        let writer_error = this.first_error;
-        let finish_promise = new Promise(function(resolve, reject) {
-            if (writer_error !== null) {
-                reject(writer_error);
-            }
-            if (close_stream_on_finish) {
-                output_stream.end('', output_encoding, () => { resolve(); });
+        if (this.first_error !== null)
+            throw this.first_error;
+        return new Promise((resolve, reject) => {
+            if (this.close_stream_on_finish) {
+                this.stream.end(err => err ? reject(err) : resolve());
             } else {
                 setTimeout(() => { resolve(); }, 0);
             }
         });
-        return finish_promise;
     };
 
 
@@ -705,6 +720,65 @@ async function query_csv(query_text, input_path, input_delim, input_policy, outp
 }
 
 
+async function query_csv_stream(query_text, input_stream, input_delim, input_policy, output_stream, output_delim, output_policy, output_warnings, join_stream=null, with_headers=false, comment_prefix=null, user_init_code='', options=null) {
+    if (input_delim == '"' && input_policy == 'quoted')
+        throw new RbqlIOHandlingError('Double quote delimiter is incompatible with "quoted" policy');
+    if (!input_stream || !input_stream.readable || (join_stream !== null && !join_stream.readable) || !output_stream || !output_stream.writable)
+        throw new RbqlIOHandlingError('Expected readable CSV inputs and a writable output stream');
+    if (input_stream === join_stream || input_stream === output_stream || join_stream === output_stream)
+        throw new RbqlIOHandlingError('Use separate streams for input, output and JOIN');
+
+    let trim_whitespaces = options && options.trim_whitespaces;
+    let comment_regex = options && options.comment_regex;
+    function make_iterator(stream, name, prefix) {
+        let iterator = new CSVRecordIterator(stream, null, 'utf-8', input_delim, input_policy, with_headers, comment_prefix, name, prefix, trim_whitespaces, comment_regex);
+        iterator.pause_between_chunks = true;
+        return iterator;
+    }
+
+    let input_iterator = make_iterator(input_stream, 'input', 'a');
+    let join_iterator = join_stream === null ? null : make_iterator(join_stream, 'b', 'b');
+    let join_registry = join_iterator === null ? null : {
+        get_iterator_by_table_id(table_id) {
+            if (table_id.toLowerCase() != 'b')
+                throw new RbqlIOHandlingError(`Unable to find join table: "${table_id}"`);
+            if (join_iterator.started)
+                throw new RbqlIOHandlingError('Cannot read the same JOIN stream twice');
+            return join_iterator;
+        }
+    };
+    let writer = new CSVWriter(output_stream, true, 'utf-8', output_delim, output_policy);
+
+    // An error can arrive on either input while the engine is waiting for the other one.
+    let cleanup = [];
+    let failure = new Promise((resolve, reject) => {
+        let on_finish = err => { if (err) reject(err); };
+        cleanup.push(finished(input_stream, {writable: false}, on_finish));
+        cleanup.push(finished(output_stream, {readable: false}, on_finish));
+        if (join_stream !== null)
+            cleanup.push(finished(join_stream, {writable: false}, on_finish));
+    });
+    try {
+        await Promise.race([failure, rbql.query(query_text, input_iterator, writer, output_warnings, join_registry, user_init_code)]);
+    } catch (err) {
+        output_stream.destroy();
+        throw err;
+    } finally {
+        for (let remove_listeners of cleanup)
+            remove_listeners();
+        output_stream.removeListener('error', writer.on_error);
+        for (let iterator of [input_iterator, join_iterator]) {
+            if (!iterator || !iterator.started)
+                continue;
+            iterator.stream.removeListener('data', iterator.on_data);
+            iterator.stream.removeListener('end', iterator.on_end);
+            if (!iterator.input_exhausted)
+                iterator.stop();
+        }
+    }
+}
+
+
 module.exports.is_ascii = is_ascii;
 module.exports.CSVRecordIterator = CSVRecordIterator;
 module.exports.CSVWriter = CSVWriter;
@@ -712,4 +786,5 @@ module.exports.FileSystemCSVRegistry = FileSystemCSVRegistry;
 module.exports.interpret_named_csv_format = interpret_named_csv_format;
 module.exports.read_user_init_code = read_user_init_code;
 module.exports.query_csv = query_csv;
+module.exports.query_csv_stream = query_csv_stream;
 module.exports.exception_to_error_info = rbql.exception_to_error_info;
