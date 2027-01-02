@@ -4,6 +4,7 @@ const fs = require('fs');
 const readline = require('readline');
 const stream = require('stream');
 const util = require('util');
+const {rejects} = require('assert');
 
 const csv_utils = require('../rbql-js/csv_utils.js');
 const test_common = require('./test_common.js');
@@ -586,6 +587,78 @@ async function test_record_iterator_bulk_mode() {
 }
 
 
+async function test_utf8_stream_chunks() {
+    let bytes = Buffer.from('西,🌍\r\n');
+    let chunks = Array.from(bytes, byte => Buffer.from([byte]));
+    chunks.push('café,2');
+    let iterator = new rbql_csv.CSVRecordIterator(stream.Readable.from(chunks), null, 'utf-8', ',', 'quoted');
+    test_common.assert_arrays_are_equal([['西', '🌍'], ['café', '2']], await iterator.get_all_records());
+
+    let truncated = stream.Readable.from([bytes.subarray(0, 2)]);
+    iterator = new rbql_csv.CSVRecordIterator(truncated, null, 'utf-8', ',', 'quoted');
+    await rejects(iterator.get_all_records(), /Unable to decode input table as UTF-8/);
+}
+
+
+async function test_query_csv_stream() {
+    const {query_csv_stream} = require('../rbql-js');
+    let result = '';
+    let output = new stream.Writable({
+        highWaterMark: 1,
+        write(chunk, encoding, callback) {
+            result += chunk.toString();
+            setImmediate(callback);
+        }
+    });
+    let warnings = [];
+    let input = stream.Readable.from(['# skip\nid,name\r', '\n1, Ada\n2,Bob']);
+    let join = stream.Readable.from(['id,tag\n1,"a;b"\n2, c']);
+    await query_csv_stream('select a.name, b.tag join b on a.id == b.id', input, ',', 'quoted', output, ';', 'quoted', warnings, join, true, '#', '', {trim_whitespaces: true});
+    test_common.assert_equal(result, 'name;tag\nAda;"a;b"\nBob;c\n');
+    assert(output.writableFinished && !warnings.length);
+    assert(!input.listenerCount('data') && !join.listenerCount('data') && !output.listenerCount('error'));
+
+    output = new stream.PassThrough();
+    input = stream.Readable.from(['"two\n', 'lines",3\n']);
+    await query_csv_stream('select a1, null', input, ',', 'quoted_rfc', output, ',', 'quoted_rfc', warnings);
+    test_common.assert_equal(output.read().toString(), '"two\nlines",\n');
+    test_common.assert_arrays_are_equal(warnings, ['null values in output were replaced by empty strings']);
+
+    let produced = 0;
+    input = stream.Readable.from((function*() {
+        while (produced < 100)
+            yield String(++produced) + '\n';
+    })(), {highWaterMark: 1});
+    output = new stream.PassThrough();
+    await query_csv_stream('select top 2 *', input, ',', 'simple', output, ',', 'simple', []);
+    test_common.assert_equal(output.read().toString(), '1\n2\n');
+    assert(input.destroyed && produced < 100);
+}
+
+
+async function test_query_csv_stream_errors() {
+    const {query_csv_stream} = require('../rbql-js');
+    let query = (input, output, join=null) => query_csv_stream(join ? 'select * join b on a1 == b1' : 'select *', input, ',', 'quoted', output, ',', 'quoted', [], join);
+    let broken = new stream.Readable({read() { this.destroy(new Error('read failed')); }});
+    await rejects(query(broken, new stream.PassThrough()), /read failed/);
+
+    let output = new stream.Writable({write(chunk, encoding, callback) { callback(new Error('write failed')); }});
+    await rejects(query(stream.Readable.from(['x\n']), output), /write failed/);
+
+    let join = new stream.PassThrough();
+    let pending = query(new stream.PassThrough(), new stream.PassThrough(), join);
+    join.destroy(new Error('join failed'));
+    await rejects(pending, /join failed/);
+
+    let consumed = stream.Readable.from(['x']);
+    consumed.resume();
+    await new Promise(resolve => consumed.once('end', resolve));
+    await rejects(query(consumed, new stream.PassThrough()), /readable CSV inputs/);
+    let same = new stream.PassThrough();
+    await rejects(query(same, same), /separate streams/);
+}
+
+
 async function test_iterator_rfc() {
     for (let itest = 0; itest < 100; itest++) {
         let table = generate_random_decoded_binary_table(10, 10, null);
@@ -721,6 +794,9 @@ async function test_everything() {
     await test_strip_whitespaces_false();
     await test_record_iterator();
     await test_record_iterator_bulk_mode();
+    await test_utf8_stream_chunks();
+    await test_query_csv_stream();
+    await test_query_csv_stream_errors();
     await test_monocolumn_separated_parsing();
     await test_multicharacter_separator_parsing();
     await test_iterator_rfc();

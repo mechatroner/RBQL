@@ -124,11 +124,12 @@ $ npm install rbql
 
 ## API description
 
-The following 3 functions are avilable in Node version:  
+The following functions are available in Node.js:
 
 1. [rbql.query_csv(...)](#rbqlquery_csv)  
-2. [rbql.query_table(...)](#rbqlquery_table) - identical to browser version
-3. [rbql.query(...)](#rbqlquery) - identical to browser version
+2. [rbql.query_csv_stream(...)](#rbqlquery_csv_stream)
+3. [rbql.query_table(...)](#rbqlquery_table) - identical to browser version
+4. [rbql.query(...)](#rbqlquery) - identical to browser version
 
 
 ### rbql.query_csv(...)
@@ -165,6 +166,45 @@ async function rbql.query_csv(user_query, input_path, input_delim, input_policy,
 * _comment_prefix_: **string**  
   Treat lines starting with the prefix as comments and skip them.
 
+
+### rbql.query_csv_stream(...)
+
+```js
+async function query_csv_stream(query_text, input_stream, input_delim, input_policy,
+    output_stream, output_delim, output_policy, output_warnings, join_stream=null,
+    with_headers=false, comment_prefix=null, user_init_code='', options=null)
+```
+
+Use a Node.js Readable for input and a Writable for output. Input can be strings or
+UTF-8 buffers. The query ends the output stream on success and rejects on stream
+errors. Use dedicated streams, since the query may stop an input early (e.g. with
+`LIMIT`). Only run trusted queries, as RBQL evaluates JavaScript expressions.
+
+The optional second Readable is addressed as `JOIN b` and can be read once. Both
+inputs use the same delimiter, policy, header setting, comment prefix and options
+(`trim_whitespaces`, `comment_regex`). JOIN, sorting and aggregation may buffer data.
+For example, to query a CSV string without a temporary file:
+
+```js
+const {Readable, Writable} = require('stream');
+const rbql = require('rbql');
+
+async function example() {
+    const input = Readable.from(['name,score\nAda,8\nLin,5\n']);
+    let result = '';
+    const output = new Writable({
+        write(chunk, encoding, done) {
+            result += chunk.toString();
+            done();
+        }
+    });
+    const warnings = [];
+    await rbql.query_csv_stream('select a.name where Number(a.score) > 6',
+        input, ',', 'quoted', output, ',', 'quoted', warnings, null, true);
+    console.log(result); // name\nAda\n
+}
+example().catch(console.error);
+```
 
 ## Usage:
 

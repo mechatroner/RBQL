@@ -7,6 +7,7 @@ module.exports.version = rbql.version;
 module.exports.query = rbql.query;
 module.exports.query_table = rbql.query_table;
 module.exports.query_csv = rbql_csv.query_csv;
+module.exports.query_csv_stream = rbql_csv.query_csv_stream;
 
 
 // Misc API
